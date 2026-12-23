@@ -1,0 +1,584 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>HustleGram — Group Chat, Feed &amp; Calls</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+  :root{
+    --bg:#09101b; --rail:#0e1726; --surface:#142035; --surface-2:#1b2b46; --line:#243552;
+    --fg:#f3f7ff; --muted:#8fa3c2; --blue:#0066ff; --cyan:#00c6ff;
+    --green:#22c55e; --red:#ef4444; --amber:#f59e0b;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%;margin:0;background:var(--bg);color:var(--fg);font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;font-size:14px;overflow:hidden}
+  .protected{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+  body.privacy-blur .app-shell{filter:blur(18px) brightness(.55);transition:filter .12s ease}
+
+  .watermark{
+    position:fixed;inset:0;pointer-events:none;z-index:30;opacity:.055;
+    display:grid;grid-template-columns:repeat(3,1fr);gap:48px;align-items:center;justify-items:center;
+    transform:rotate(-24deg) scale(1.25);font-size:13px;font-weight:700;letter-spacing:.14em;color:#fff;
+  }
+
+  .app-shell{height:100%;display:flex;flex-direction:column}
+  .topbar{height:60px;background:var(--rail);border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;padding:0 14px;gap:10px;flex-shrink:0}
+  .brand{display:flex;align-items:center;gap:10px;font-weight:800;font-size:16px}
+  .brand-icon{width:34px;height:34px;border-radius:10px;background:linear-gradient(135deg,var(--blue),var(--cyan));display:flex;align-items:center;justify-content:center;box-shadow:0 4px 16px rgba(0,132,255,.35)}
+  .brand-icon svg{width:19px;height:19px;fill:none;stroke:#fff;stroke-width:2.2}
+  .tabs{display:flex;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:3px;gap:2px}
+  .tab{border:0;background:transparent;color:var(--muted);padding:6px 12px;border-radius:7px;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit}
+  .tab.active{background:linear-gradient(135deg,var(--blue),var(--cyan));color:#fff}
+  .top-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .pill{display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border-radius:999px;background:var(--surface);border:1px solid var(--line);font-size:11.5px;color:var(--muted)}
+  .dot{width:7px;height:7px;border-radius:50%;background:var(--green)}
+  .dot.locked{background:var(--red)}
+  .call-btn{border:1px solid var(--line);background:var(--surface-2);color:var(--fg);padding:6px 11px;border-radius:9px;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit}
+  .call-btn:hover{border-color:var(--cyan)}
+
+  .pinned-bar{background:rgba(0,102,255,.13);border-bottom:1px solid rgba(0,198,255,.28);padding:8px 16px;font-size:12.5px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-shrink:0}
+  .pinned-bar b{color:var(--cyan);font-size:10.5px;text-transform:uppercase;letter-spacing:.08em;margin-right:6px}
+
+  .layout{flex:1;display:grid;grid-template-columns:1fr 270px;min-height:0}
+  .pane{display:flex;flex-direction:column;min-height:0;min-width:0}
+  .scroll{flex:1;overflow-y:auto;padding:16px 18px;display:flex;flex-direction:column;gap:12px}
+
+  .msg{display:flex;gap:10px;max-width:80%;align-items:flex-end}
+  .msg.mine{align-self:flex-end;flex-direction:row-reverse}
+  .avatar{width:34px;height:34px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:11.5px;color:#fff;flex-shrink:0}
+  .bubble{background:var(--surface);border:1px solid var(--line);border-radius:16px 16px 16px 4px;padding:10px 13px;min-width:130px;position:relative}
+  .msg.mine .bubble{background:linear-gradient(135deg,#005ce6,#0099ff);border-color:transparent;border-radius:16px 16px 4px 16px}
+  .msg-head{display:flex;align-items:center;gap:6px;font-size:11.5px;margin-bottom:4px;flex-wrap:wrap}
+  .msg-head .name{font-weight:700;color:#7cc4ff}
+  .msg.mine .msg-head .name{color:#e0f2fe}
+  .msg-head .handle,.msg-head .time{color:var(--muted);font-size:10.5px}
+  .msg.mine .msg-head .handle,.msg.mine .msg-head .time{color:rgba(255,255,255,.78)}
+  .pin-tag{font-size:10px;background:rgba(0,198,255,.18);color:var(--cyan);padding:1px 6px;border-radius:999px;font-weight:700}
+  .msg-text{line-height:1.45;white-space:pre-wrap;word-break:break-word}
+  .msg-photo{margin-top:8px;max-width:100%;max-height:280px;border-radius:10px;display:block;object-fit:cover}
+  .file-chip{margin-top:8px;display:flex;align-items:center;justify-content:space-between;gap:10px;background:rgba(0,0,0,.22);border:1px solid rgba(255,255,255,.14);padding:8px 10px;border-radius:10px;font-size:12px}
+  .file-chip a{color:#fff;font-weight:700;text-decoration:none;background:rgba(0,0,0,.35);padding:4px 9px;border-radius:7px}
+  .msg-actions{display:flex;gap:6px;margin-top:6px;opacity:.85}
+  .mini-btn{border:1px solid rgba(255,255,255,.18);background:rgba(0,0,0,.22);color:#fff;border-radius:6px;padding:2px 7px;font-size:10.5px;cursor:pointer;font-family:inherit}
+  .mini-btn:hover{border-color:var(--cyan)}
+
+  .feed-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:14px}
+  .feed-card{background:var(--surface);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+  .feed-card img{width:100%;height:220px;object-fit:cover;background:#070c15}
+  .feed-body{padding:12px}
+
+  .composer{background:var(--rail);border-top:1px solid var(--line);padding:10px 14px;display:flex;flex-direction:column;gap:8px;flex-shrink:0}
+  .composer-row{display:flex;gap:8px;align-items:center}
+  .composer input[type="text"]{flex:1;background:var(--surface);border:1px solid var(--line);color:var(--fg);padding:10px 14px;border-radius:999px;font-size:13.5px;font-family:inherit}
+  .composer input[type="text"]:focus{outline:none;border-color:var(--cyan)}
+  .icon-btn{width:38px;height:38px;border-radius:50%;border:1px solid var(--line);background:var(--surface);color:var(--fg);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;font-size:15px;flex-shrink:0}
+  .icon-btn.rec{background:rgba(239,68,68,.25);border-color:var(--red);color:#fca5a5}
+  .send-btn{padding:0 18px;height:38px;border-radius:999px;border:0;background:linear-gradient(135deg,var(--blue),var(--cyan));color:#fff;font-weight:700;cursor:pointer;font-family:inherit}
+  .send-btn:disabled{opacity:.45;cursor:not-allowed}
+  .attach-bar{display:none;align-items:center;justify-content:space-between;gap:10px;background:var(--surface);border:1px solid var(--line);padding:6px 10px;border-radius:10px;font-size:12px}
+  .banner{display:none;padding:7px 12px;border-radius:9px;font-size:12px;font-weight:700;text-align:center}
+  .banner.red{display:block;background:rgba(239,68,68,.16);color:#fca5a5;border:1px solid rgba(239,68,68,.35)}
+  .banner.amber{display:block;background:rgba(245,158,11,.16);color:#fde68a;border:1px solid rgba(245,158,11,.35)}
+
+  .members{background:var(--rail);border-left:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
+  .members-head{padding:12px;border-bottom:1px solid var(--line)}
+  .members-head input{width:100%;background:var(--bg);border:1px solid var(--line);color:var(--fg);padding:7px 10px;border-radius:8px;font-size:12px;margin-top:8px;font-family:inherit}
+  .members-list{flex:1;overflow-y:auto;padding:8px}
+  .member{display:flex;align-items:center;gap:9px;padding:7px 8px;border-radius:9px}
+  .badge{font-size:9.5px;padding:2px 6px;border-radius:999px;font-weight:700;text-transform:uppercase}
+  .badge.muted{background:rgba(245,158,11,.2);color:#fbbf24}
+  .badge.banned{background:rgba(239,68,68,.2);color:#fca5a5}
+
+  .call-modal{position:fixed;inset:0;background:rgba(5,9,16,.88);backdrop-filter:blur(8px);display:none;align-items:center;justify-content:center;padding:18px;z-index:60}
+  .call-modal.open{display:flex}
+  .call-card{background:var(--surface);border:1px solid var(--line);border-radius:18px;max-width:740px;width:100%;padding:20px;display:flex;flex-direction:column;gap:14px}
+  .videos{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  video{width:100%;aspect-ratio:16/10;background:#050912;border-radius:12px;border:1px solid var(--line);object-fit:cover}
+  .call-controls{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
+
+  .auth-bg{position:fixed;inset:0;background:rgba(5,9,16,.92);backdrop-filter:blur(8px);display:flex;align-items:center;justify-content:center;padding:18px;z-index:50}
+  .auth-card{background:var(--surface);border:1px solid var(--line);border-radius:18px;max-width:410px;width:100%;padding:26px;text-align:center}
+  .auth-switch{display:grid;grid-template-columns:1fr 1fr;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:3px;margin-bottom:16px}
+  .auth-switch button{border:0;background:transparent;color:var(--muted);padding:8px;border-radius:7px;font-weight:700;cursor:pointer;font-family:inherit}
+  .auth-switch button.active{background:linear-gradient(135deg,var(--blue),var(--cyan));color:#fff}
+  .field{text-align:left;margin-bottom:12px}
+  .field label{display:block;font-size:11px;color:var(--muted);text-transform:uppercase;margin-bottom:5px}
+  .field input{width:100%;background:var(--bg);border:1px solid var(--line);color:var(--fg);padding:10px 12px;border-radius:10px;font-family:inherit}
+
+  @media(max-width:860px){
+    .layout{grid-template-columns:1fr}
+    .members{display:none}
+    .videos{grid-template-columns:1fr}
+    .msg{max-width:92%}
+  }
+</style>
+</head>
+<body class="protected" oncontextmenu="return false;">
+  <div class="watermark" id="watermark"></div>
+
+  <!-- Sign Up & Sign In Modal -->
+  <div class="auth-bg" id="authModal">
+    <div class="auth-card">
+      <div class="brand-icon" style="margin:0 auto 12px;width:48px;height:48px;border-radius:14px">
+        <svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="1"/></svg>
+      </div>
+      <h2 style="margin:0 0 6px">HustleGram</h2>
+      <p style="margin:0 0 14px;color:var(--muted);font-size:13px">Sign up or sign in with your unique @handle &amp; password.</p>
+
+      <div class="auth-switch">
+        <button type="button" id="tabSignin" class="active" onclick="switchAuth('signin')">Sign In</button>
+        <button type="button" id="tabSignup" onclick="switchAuth('signup')">Sign Up</button>
+      </div>
+
+      <div id="signinForm">
+        <div class="field"><label>Handle</label><input id="inHandle" placeholder="e.g. jordan_hustle" maxlength="24" /></div>
+        <div class="field"><label>Password</label><input type="password" id="inPass" placeholder="Your password" onkeydown="if(event.key==='Enter') signIn()" /></div>
+        <button class="send-btn" style="width:100%;height:42px" onclick="signIn()">Sign In</button>
+      </div>
+
+      <div id="signupForm" style="display:none">
+        <div class="field"><label>Display Name</label><input id="upName" placeholder="e.g. Jordan Lee" maxlength="32" /></div>
+        <div class="field"><label>Handle (unique)</label><input id="upHandle" placeholder="e.g. jordan_hustle" maxlength="24" /></div>
+        <div class="field"><label>Password (min 4 chars)</label><input type="password" id="upPass" placeholder="Create password" onkeydown="if(event.key==='Enter') signUp()" /></div>
+        <button class="send-btn" style="width:100%;height:42px" onclick="signUp()">Create Account</button>
+      </div>
+
+      <div id="authErr" style="color:#fca5a5;font-size:12px;min-height:18px;margin-top:10px"></div>
+    </div>
+  </div>
+
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-icon">
+          <svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="1"/></svg>
+        </div>
+        <span>HustleGram</span>
+      </div>
+      <div class="tabs">
+        <button class="tab active" onclick="setView('chat', this)">Chat</button>
+        <button class="tab" onclick="setView('feed', this)">Feed</button>
+        <button class="tab" onclick="setView('files', this)">Files</button>
+      </div>
+      <div class="top-actions">
+        <button class="call-btn" id="voiceCallBtn" onclick="startCall(false)">Voice Call</button>
+        <button class="call-btn" id="videoCallBtn" onclick="startCall(true)">Video Call</button>
+        <div class="pill"><span class="dot" id="groupDot"></span><span id="groupStatus">Open</span></div>
+        <div class="pill"><span id="memberCount">0</span> members</div>
+        <button class="call-btn" onclick="signOut()">Sign Out</button>
+      </div>
+    </header>
+
+    <div class="pinned-bar">
+      <div><b>Pinned</b><span id="pinnedText">Welcome to HustleGram!</span></div>
+      <span id="pinnedMsgPreview" style="color:var(--muted);font-size:11.5px"></span>
+    </div>
+
+    <div class="layout">
+      <div class="pane">
+        <div class="scroll" id="chatScroll"></div>
+        <div class="scroll" id="feedScroll" style="display:none"><div class="feed-grid" id="feedGrid"></div></div>
+        <div class="scroll" id="filesScroll" style="display:none"><div id="filesList" style="display:grid;gap:8px"></div></div>
+
+        <div class="composer">
+          <div class="banner" id="stateBanner"></div>
+          <div class="attach-bar" id="attachBar">
+            <span id="attachLabel" style="color:var(--cyan)">Attachment ready</span>
+            <button class="mini-btn" onclick="clearAttachment()">Remove</button>
+          </div>
+          <div class="composer-row">
+            <label class="icon-btn" title="Upload photo">&#128247;<input type="file" id="photoInput" accept="image/*" style="display:none" onchange="onPhoto(event)" /></label>
+            <label class="icon-btn" title="Attach document/file">&#128206;<input type="file" id="fileInput" style="display:none" onchange="onFile(event)" /></label>
+            <button class="icon-btn" id="recBtn" title="Record voice note" onclick="toggleVoiceNote()">&#127897;</button>
+            <input type="text" id="msgInput" placeholder="Message the group..." onkeydown="if(event.key==='Enter') sendMessage()" />
+            <button class="send-btn" id="sendBtn" onclick="sendMessage()">Send</button>
+          </div>
+        </div>
+      </div>
+
+      <aside class="members">
+        <div class="members-head">
+          <div style="display:flex;justify-content:space-between;font-weight:700;font-size:13px"><span>Members</span><span id="memberSideCount" style="color:var(--cyan)">0</span></div>
+          <input id="memberSearch" placeholder="Search name or @handle..." oninput="renderMembers()" />
+        </div>
+        <div class="members-list" id="membersList"></div>
+      </aside>
+    </div>
+  </div>
+
+  <!-- Local Media Call Room (loopback preview) -->
+  <div class="call-modal" id="callModal">
+    <div class="call-card">
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <div><b id="callTitle">Group Call</b> <span id="callState" style="color:var(--cyan);font-size:12px;margin-left:8px">Local preview</span></div>
+        <button class="call-btn" style="background:rgba(239,68,68,.2);border-color:var(--red);color:#fca5a5" onclick="hangUp()">End Call</button>
+      </div>
+      <div class="videos">
+        <video id="localVideo" autoplay playsinline muted></video>
+        <video id="remoteVideo" autoplay playsinline muted></video>
+      </div>
+      <div class="call-controls">
+        <button class="call-btn" id="muteMicBtn" onclick="toggleMic()">Mute Mic</button>
+        <button class="call-btn" id="camBtn" onclick="toggleCam()">Toggle Cam</button>
+      </div>
+    </div>
+  </div>
+
+<script>
+  const SUPABASE_URL = 'https://ifvctospqpqkykgebfca.supabase.co';
+  const SUPABASE_KEY = 'sb_publishable_NCQ2_qCG298XNb3SYYWACQ_hjkKvby0';
+  const SESSION_KEY = 'hg_sb_session_handle';
+  const COLORS = ['#0066ff','#0ea5e9','#6366f1','#8b5cf6','#ec4899','#10b981','#f59e0b'];
+
+  const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+  let users = [];
+  let messages = [];
+  let settings = { id: 1, is_locked: false, pinned_notice: 'Welcome to HustleGram!', pinned_message_id: null, slow_mode_sec: 0 };
+  let sessionHandle = localStorage.getItem(SESSION_KEY) || null;
+  let me = null;
+  let view = 'chat';
+  let attachment = null;
+  let mediaRecorder = null, audioChunks = [], recStart = 0;
+  let lastSentAt = 0;
+  let localStream = null;
+
+  document.addEventListener('visibilitychange', () => document.body.classList.toggle('privacy-blur', document.hidden));
+  window.addEventListener('blur', () => document.body.classList.add('privacy-blur'));
+  window.addEventListener('focus', () => document.body.classList.remove('privacy-blur'));
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'PrintScreen' || ((e.metaKey || e.ctrlKey) && e.shiftKey && ['S','I','J','C'].includes(e.key.toUpperCase()))) {
+      document.body.classList.add('privacy-blur');
+      setTimeout(() => document.body.classList.remove('privacy-blur'), 1400);
+    }
+  });
+
+  function esc(s) { return String(s ?? '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m])); }
+  function initials(n) { return (n || 'U').split(' ').map(x => x[0]).join('').slice(0,2).toUpperCase(); }
+  function fmtBytes(b) {
+    if (!b) return '0 B';
+    const k = 1024, u = ['B','KB','MB','GB'], i = Math.floor(Math.log(b)/Math.log(k));
+    return (b/Math.pow(k,i)).toFixed(1) + ' ' + u[i];
+  }
+  function normHandle(h) { return String(h || '').trim().toLowerCase().replace(/^@+/, '').replace(/[^a-z0-9_]/g, ''); }
+
+  async function sha256(text) {
+    const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+    return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
+  }
+
+  function switchAuth(mode) {
+    document.getElementById('tabSignin').classList.toggle('active', mode === 'signin');
+    document.getElementById('tabSignup').classList.toggle('active', mode === 'signup');
+    document.getElementById('signinForm').style.display = mode === 'signin' ? 'block' : 'none';
+    document.getElementById('signupForm').style.display = mode === 'signup' ? 'block' : 'none';
+    document.getElementById('authErr').textContent = '';
+  }
+
+  async function logAudit(action, target, detail) {
+    await sb.from('hg_audit_logs').insert({ action, target, detail: detail || '' });
+  }
+
+  async function signUp() {
+    const name = document.getElementById('upName').value.trim();
+    const handle = normHandle(document.getElementById('upHandle').value);
+    const pass = document.getElementById('upPass').value;
+    const err = document.getElementById('authErr');
+    if (!name || !handle || pass.length < 4) { err.textContent = 'Enter display name, valid handle, and password (4+ chars).'; return; }
+
+    const { data: existing } = await sb.from('hg_users').select('id').eq('handle', handle).maybeSingle();
+    if (existing) { err.textContent = 'That handle is already taken. Sign in instead.'; return; }
+
+    const password_hash = await sha256(handle + ':' + pass);
+    const avatar_color = COLORS[Math.floor(Math.random() * COLORS.length)];
+
+    const { data: created, error } = await sb
+      .from('hg_users')
+      .insert({ display_name: name, handle, password_hash, avatar_color })
+      .select()
+      .single();
+
+    if (error) { err.textContent = error.message || 'Sign-up failed.'; return; }
+
+    await logAudit('SIGNUP', '@' + handle, name);
+    sessionHandle = handle;
+    localStorage.setItem(SESSION_KEY, handle);
+    err.textContent = '';
+    await loadAll();
+  }
+
+  async function signIn() {
+    const handle = normHandle(document.getElementById('inHandle').value);
+    const pass = document.getElementById('inPass').value;
+    const err = document.getElementById('authErr');
+    if (!handle || !pass) { err.textContent = 'Enter your handle and password.'; return; }
+
+    const { data: user, error } = await sb.from('hg_users').select('*').eq('handle', handle).maybeSingle();
+    if (error || !user) { err.textContent = 'Invalid handle or password.'; return; }
+
+    const hash = await sha256(handle + ':' + pass);
+    if (user.password_hash !== hash) { err.textContent = 'Invalid handle or password.'; return; }
+    if (user.is_banned) { err.textContent = 'This account is banned by an admin.'; return; }
+
+    sessionHandle = handle;
+    localStorage.setItem(SESSION_KEY, handle);
+    err.textContent = '';
+    await loadAll();
+  }
+
+  function signOut() {
+    sessionHandle = null;
+    me = null;
+    localStorage.removeItem(SESSION_KEY);
+    document.getElementById('authModal').style.display = 'flex';
+  }
+
+  function updateWatermark() {
+    const label = me ? `@${me.handle} · HUSTLEGRAM` : 'HUSTLEGRAM';
+    document.getElementById('watermark').innerHTML = Array.from({length:9}, () => `<span>${esc(label)}</span>`).join('');
+  }
+
+  function setView(v, btn) {
+    view = v;
+    document.querySelectorAll('.tab').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    document.getElementById('chatScroll').style.display = v === 'chat' ? 'flex' : 'none';
+    document.getElementById('feedScroll').style.display = v === 'feed' ? 'block' : 'none';
+    document.getElementById('filesScroll').style.display = v === 'files' ? 'block' : 'none';
+  }
+
+  async function loadAll() {
+    const [uRes, mRes, sRes] = await Promise.all([
+      sb.from('hg_users').select('*').order('created_at', { ascending: false }),
+      sb.from('hg_messages').select('*').order('created_at', { ascending: true }).limit(300),
+      sb.from('hg_settings').select('*').eq('id', 1).maybeSingle()
+    ]);
+
+    if (uRes.data) users = uRes.data;
+    if (mRes.data) messages = mRes.data;
+    if (sRes.data) settings = sRes.data;
+
+    me = sessionHandle ? users.find(u => u.handle === sessionHandle) || null : null;
+    if (!me) {
+      document.getElementById('authModal').style.display = 'flex';
+      return;
+    }
+    document.getElementById('authModal').style.display = 'none';
+    updateWatermark();
+    applyState();
+    renderChat();
+    renderFeed();
+    renderFiles();
+    renderMembers();
+  }
+
+  function applyState() {
+    document.getElementById('pinnedText').textContent = settings.pinned_notice || 'Welcome to HustleGram!';
+    const pinnedMsg = messages.find(m => m.id === settings.pinned_message_id) || messages.find(m => m.is_pinned);
+    document.getElementById('pinnedMsgPreview').textContent = pinnedMsg ? `“${(pinnedMsg.content || pinnedMsg.file_name || 'Media').slice(0,48)}”` : '';
+    document.getElementById('groupDot').classList.toggle('locked', !!settings.is_locked);
+    document.getElementById('groupStatus').textContent = settings.is_locked ? 'Locked' : (settings.slow_mode_sec ? `Slow ${settings.slow_mode_sec}s` : 'Open');
+
+    const banner = document.getElementById('stateBanner');
+    const input = document.getElementById('msgInput');
+    const sendBtn = document.getElementById('sendBtn');
+    banner.className = 'banner';
+    input.disabled = false; sendBtn.disabled = false;
+
+    if (me.is_banned) {
+      banner.className = 'banner red'; banner.textContent = 'You are banned from this group.';
+      input.disabled = true; sendBtn.disabled = true;
+    } else if (me.is_muted) {
+      banner.className = 'banner amber'; banner.textContent = 'You are muted by an admin.';
+      input.disabled = true; sendBtn.disabled = true;
+    } else if (settings.is_locked) {
+      banner.className = 'banner amber'; banner.textContent = 'Group chat is locked by an admin.';
+      input.disabled = true; sendBtn.disabled = true;
+    }
+  }
+
+  function renderChat() {
+    const area = document.getElementById('chatScroll');
+    if (!messages.length) { area.innerHTML = '<div style="margin:auto;color:var(--muted)">No messages yet. Start the conversation!</div>'; return; }
+    area.innerHTML = messages.map(m => {
+      const mine = me && m.user_id === me.id;
+      const u = users.find(x => x.id === m.user_id);
+      const col = u?.avatar_color || '#0066ff';
+      const time = new Date(m.created_at).toLocaleTimeString([], { hour:'2-digit', minute:'2-digit' });
+      const isPinned = m.is_pinned || m.id === settings.pinned_message_id;
+      return `
+        <div class="msg ${mine ? 'mine' : ''}">
+          <div class="avatar" style="background:${col}">${esc(initials(m.display_name))}</div>
+          <div class="bubble">
+            <div class="msg-head">
+              <span class="name">${esc(m.display_name)}</span>
+              <span class="handle">@${esc(m.handle)}</span>
+              <span class="time">${esc(time)}</span>
+              ${isPinned ? '<span class="pin-tag">Pinned</span>' : ''}
+            </div>
+            ${m.content ? `<div class="msg-text">${esc(m.content)}</div>` : ''}
+            ${m.photo_data ? `<img class="msg-photo" src="${esc(m.photo_data)}" alt="photo" />` : ''}
+            ${m.audio_data ? `<audio controls src="${esc(m.audio_data)}" style="margin-top:8px;max-width:240px;height:34px"></audio>` : ''}
+            ${m.file_data ? `<div class="file-chip"><span>${esc(m.file_name)} (${esc(fmtBytes(m.file_size))})</span><a href="${esc(m.file_data)}" download="${esc(m.file_name||'file')}">Download</a></div>` : ''}
+            <div class="msg-actions">
+              <button class="mini-btn" onclick="pinMessage('${esc(m.id)}',${!isPinned})">${isPinned?'Unpin':'Pin'}</button>
+              ${mine ? `<button class="mini-btn" onclick="deleteOwnMessage('${esc(m.id)}')">Delete</button>` : ''}
+            </div>
+          </div>
+        </div>
+      `;
+    }).join('');
+    area.scrollTop = area.scrollHeight;
+  }
+
+  function renderFeed() {
+    const photos = messages.filter(m => m.photo_data).slice().reverse();
+    document.getElementById('feedGrid').innerHTML = photos.map(m => `
+      <div class="feed-card"><img src="${esc(m.photo_data)}" alt="feed" /><div class="feed-body"><b>${esc(m.display_name)}</b> <span style="color:var(--muted)">@${esc(m.handle)}</span>${m.content?`<div style="margin-top:6px">${esc(m.content)}</div>`:''}</div></div>
+    `).join('') || '<div style="color:var(--muted)">No photos in feed yet.</div>';
+  }
+
+  function renderFiles() {
+    const files = messages.filter(m => m.file_data).slice().reverse();
+    document.getElementById('filesList').innerHTML = files.map(m => `
+      <div class="file-chip" style="background:var(--surface);border-color:var(--line)"><div><b>${esc(m.file_name)}</b> <span style="color:var(--muted)">· ${esc(fmtBytes(m.file_size))} · @${esc(m.handle)}</span></div><a href="${esc(m.file_data)}" download="${esc(m.file_name||'file')}">Download</a></div>
+    `).join('') || '<div style="color:var(--muted)">No documents shared yet.</div>';
+  }
+
+  function renderMembers() {
+    const q = (document.getElementById('memberSearch').value || '').toLowerCase();
+    const list = users.filter(u => (u.display_name + ' ' + u.handle).toLowerCase().includes(q));
+    document.getElementById('memberCount').textContent = users.length;
+    document.getElementById('memberSideCount').textContent = users.length;
+    document.getElementById('membersList').innerHTML = list.map(u => `
+      <div class="member">
+        <div class="avatar" style="width:30px;height:30px;font-size:11px;background:${esc(u.avatar_color||'#0066ff')}">${esc(initials(u.display_name))}</div>
+        <div style="min-width:0;flex:1"><div style="font-weight:700;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(u.display_name)}</div><div style="font-size:11px;color:var(--muted)">@${esc(u.handle)}</div></div>
+        ${u.is_banned ? '<span class="badge banned">Banned</span>' : (u.is_muted ? '<span class="badge muted">Muted</span>' : '')}
+      </div>
+    `).join('');
+  }
+
+  function showAttachment(text) { document.getElementById('attachLabel').textContent = text; document.getElementById('attachBar').style.display = 'flex'; }
+  function clearAttachment() { attachment = null; document.getElementById('photoInput').value = ''; document.getElementById('fileInput').value = ''; document.getElementById('attachBar').style.display = 'none'; }
+
+  function onPhoto(e) {
+    const f = e.target.files?.[0]; if (!f) return;
+    const r = new FileReader();
+    r.onload = ev => {
+      const img = new Image();
+      img.onload = () => {
+        const c = document.createElement('canvas');
+        const s = Math.min(1, 800 / img.width);
+        c.width = Math.round(img.width*s); c.height = Math.round(img.height*s);
+        c.getContext('2d').drawImage(img,0,0,c.width,c.height);
+        attachment = { kind:'feed', photo_data: c.toDataURL('image/jpeg', 0.7) };
+        showAttachment(`Photo: ${f.name}`);
+      };
+      img.src = ev.target.result;
+    };
+    r.readAsDataURL(f);
+  }
+
+  function onFile(e) {
+    const f = e.target.files?.[0]; if (!f) return;
+    if (f.size > 2 * 1024 * 1024) { alert('Max attachment size is 2 MB.'); return; }
+    const r = new FileReader();
+    r.onload = ev => { attachment = { kind:'file', file_name:f.name, file_size:f.size, file_data:ev.target.result }; showAttachment(`File: ${f.name}`); };
+    r.readAsDataURL(f);
+  }
+
+  async function toggleVoiceNote() {
+    const btn = document.getElementById('recBtn');
+    if (!mediaRecorder || mediaRecorder.state === 'inactive') {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        audioChunks = []; recStart = Date.now();
+        mediaRecorder = new MediaRecorder(stream);
+        mediaRecorder.ondataavailable = e => { if (e.data.size) audioChunks.push(e.data); };
+        mediaRecorder.onstop = () => {
+          stream.getTracks().forEach(t => t.stop());
+          const blob = new Blob(audioChunks, { type: 'audio/webm' });
+          const r = new FileReader();
+          r.onload = () => { attachment = { kind:'voice', audio_data:r.result }; showAttachment(`Voice note (${Math.max(1,Math.round((Date.now()-recStart)/1000))}s)`); };
+          r.readAsDataURL(blob);
+        };
+        mediaRecorder.start();
+        btn.classList.add('rec'); btn.textContent = '■';
+      } catch { alert('Microphone permission denied.'); }
+    } else {
+      mediaRecorder.stop();
+      btn.classList.remove('rec'); btn.innerHTML = '&#127897;';
+    }
+  }
+
+  async function sendMessage() {
+    if (!me || me.is_banned || me.is_muted || settings.is_locked) return;
+    const input = document.getElementById('msgInput');
+    const content = input.value.trim();
+    if (!content && !attachment) return;
+    if (settings.slow_mode_sec > 0) {
+      const rem = Math.ceil((settings.slow_mode_sec*1000 - (Date.now() - lastSentAt))/1000);
+      if (rem > 0) { alert(`Slow mode: wait ${rem}s.`); return; }
+    }
+    const { error } = await sb.from('hg_messages').insert({
+      user_id: me.id, handle: me.handle, display_name: me.display_name,
+      content, kind: attachment?.kind || view,
+      photo_data: attachment?.photo_data || null,
+      audio_data: attachment?.audio_data || null,
+      file_name: attachment?.file_name || null,
+      file_size: attachment?.file_size || 0,
+      file_data: attachment?.file_data || null,
+      is_pinned: false
+    });
+    if (error) { alert(error.message); return; }
+    lastSentAt = Date.now();
+    input.value = '';
+    clearAttachment();
+    await loadAll();
+  }
+
+  async function pinMessage(id, pin) {
+    await sb.from('hg_messages').update({ is_pinned: pin }).eq('id', id);
+    await sb.from('hg_settings').update({ pinned_message_id: pin ? id : null, updated_at: new Date().toISOString() }).eq('id', 1);
+    await loadAll();
+  }
+
+  async function deleteOwnMessage(id) {
+    if (!me) return;
+    await sb.from('hg_messages').delete().eq('id', id).eq('user_id', me.id);
+    if (settings.pinned_message_id === id) {
+      await sb.from('hg_settings').update({ pinned_message_id: null }).eq('id', 1);
+    }
+    await loadAll();
+  }
+
+  async function startCall(videoEnabled) {
+    if (!me) return;
+    document.getElementById('callModal').classList.add('open');
+    document.getElementById('callTitle').textContent = videoEnabled ? 'Group Video Call' : 'Group Voice Call';
+    try {
+      localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: videoEnabled });
+      document.getElementById('localVideo').srcObject = localStream;
+      document.getElementById('remoteVideo').srcObject = localStream;
+    } catch { alert('Camera/mic permission denied.'); }
+  }
+  function toggleMic() { const t = localStream?.getAudioTracks()[0]; if (t) t.enabled = !t.enabled; }
+  function toggleCam() { const t = localStream?.getVideoTracks()[0]; if (t) t.enabled = !t.enabled; }
+  function hangUp() {
+    localStream?.getTracks().forEach(t => t.stop());
+    localStream = null;
+    document.getElementById('callModal').classList.remove('open');
+  }
+
+  sb.channel('hg-realtime')
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'hg_messages' }, () => loadAll())
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'hg_settings' }, () => loadAll())
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'hg_users' }, () => loadAll())
+    .subscribe();
+
+  loadAll();
+</script>
+</body>
+</html>
